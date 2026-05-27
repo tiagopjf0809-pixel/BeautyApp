@@ -50,6 +50,7 @@ export default function Discover() {
   const [showFilters, setShowFilters] = useState(false);
   const [skip, setSkip] = useState(0);
   const [total, setTotal] = useState(0);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
 
   const fetchProducts = useCallback(async (reset = false) => {
     try {
@@ -66,6 +67,11 @@ export default function Discover() {
 
   useEffect(() => {
     api.get("/products/filters").then((r) => setFiltersMeta(r.data)).catch(() => {});
+    // Load liked product IDs to restore heart state
+    api.get("/feedback/liked").then((r) => {
+      const ids = new Set<string>((r.data.items as Product[]).map((p) => p.id));
+      setLikedIds(ids);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -85,8 +91,29 @@ export default function Discover() {
     if (items.length < total && !loading) fetchProducts();
   };
 
-  const handleWishlist = async (id: string) => {
-    try { await api.post("/wishlist", { product_id: id }); } catch {}
+  const handleLike = async (id: string) => {
+    const isLiked = likedIds.has(id);
+    // Optimistic toggle
+    setLikedIds((prev) => {
+      const next = new Set(prev);
+      isLiked ? next.delete(id) : next.add(id);
+      return next;
+    });
+    try {
+      if (isLiked) {
+        await api.delete(`/products/${id}/feedback`);
+      } else {
+        await api.post(`/products/${id}/feedback`, { action: "like" });
+        await api.post("/wishlist", { product_id: id }); // also save to wishlist
+      }
+    } catch {
+      // Revert on error
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        isLiked ? next.add(id) : next.delete(id);
+        return next;
+      });
+    }
   };
 
   const handleCart = async (p: Product) => {
@@ -114,8 +141,8 @@ export default function Discover() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.brand}>Lumi</Text>
-          <Text style={styles.sub}>Discover your edit</Text>
+          <Text style={styles.brand}>LumiBeauty</Text>
+          <Text style={styles.sub}>Discover your look</Text>
         </View>
         <TouchableOpacity
           testID="open-filters-button"
@@ -173,12 +200,12 @@ export default function Discover() {
             <View style={styles.masonryRow}>
               <View style={styles.masonryCol}>
                 {cols.left.map(({ p, h }) => (
-                  <ProductCard key={p.id} p={p} h={h} onWish={handleWishlist} onCart={handleCart} />
+                  <ProductCard key={p.id} p={p} h={h} liked={likedIds.has(p.id)} onLike={handleLike} onCart={handleCart} />
                 ))}
               </View>
               <View style={styles.masonryCol}>
                 {cols.right.map(({ p, h }) => (
-                  <ProductCard key={p.id} p={p} h={h} onWish={handleWishlist} onCart={handleCart} />
+                  <ProductCard key={p.id} p={p} h={h} liked={likedIds.has(p.id)} onLike={handleLike} onCart={handleCart} />
                 ))}
               </View>
             </View>
@@ -210,13 +237,18 @@ function Chip({ label, active, onPress, testID }: any) {
       style={[styles.chip, active && styles.chipActive]}
       activeOpacity={0.85}
     >
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+      <Text
+        style={[styles.chipText, active && styles.chipTextActive]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
     </TouchableOpacity>
   );
 }
 
-function ProductCard({ p, h, onWish, onCart }: {
-  p: Product; h: number; onWish: (id: string) => void; onCart: (p: Product) => void;
+function ProductCard({ p, h, liked, onLike, onCart }: {
+  p: Product; h: number; liked: boolean; onLike: (id: string) => void; onCart: (p: Product) => void;
 }) {
   return (
     <TouchableOpacity
@@ -234,11 +266,15 @@ function ProductCard({ p, h, onWish, onCart }: {
           </View>
         )}
         <TouchableOpacity
-          testID={`wish-${p.id}`}
-          onPress={(e) => { e.stopPropagation(); onWish(p.id); }}
+          testID={`like-${p.id}`}
+          onPress={(e) => { e.stopPropagation(); onLike(p.id); }}
           style={styles.iconBtnTopRight}
         >
-          <Ionicons name="heart-outline" size={18} color={colors.textMain} />
+          <Ionicons
+            name={liked ? "heart" : "heart-outline"}
+            size={18}
+            color={liked ? "#E05A5A" : colors.textMain}
+          />
         </TouchableOpacity>
       </View>
       <View style={styles.cardBody}>
@@ -362,11 +398,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5, alignItems: "center", justifyContent: "center", marginLeft: 4,
   },
   badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
-  chipsRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: 6 },
+  chipsRow: { paddingHorizontal: spacing.lg, paddingVertical: 8, gap: 8, alignItems: "center" },
   chip: {
     paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    marginRight: 8, marginBottom: 8,
+    flexShrink: 0,
   },
   chipActive: { backgroundColor: colors.ctaBg, borderColor: colors.ctaBg },
   chipText: { fontSize: 12.5, color: colors.textMain, textTransform: "capitalize", fontWeight: "500" },

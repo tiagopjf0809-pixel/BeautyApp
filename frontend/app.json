@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Lumi",
-    "slug": "frontend",
+    "name": "LumiBeauty",
+    "slug": "lumibeauty",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -42,8 +42,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Lumi needs photo access to upload a selfie for beauty analysis.",
-          "cameraPermission": "Lumi needs camera access to scan your face for personalized recommendations."
+          "photosPermission": "LumiBeauty needs photo access to analyse your makeup collection and beauty looks.",
+          "cameraPermission": "LumiBeauty needs camera access to scan your products and try on looks."
         }
       ]
     ],

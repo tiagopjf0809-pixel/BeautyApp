@@ -174,7 +174,7 @@ export default function OutfitBuilder() {
           <View style={styles.stylingCard}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
               <Ionicons name="sparkles" size={14} color={colors.primary} />
-              <Text style={styles.aiName}>Lumi Stylist</Text>
+              <Text style={styles.aiName}>LumiBeauty Advisor</Text>
             </View>
             <Text style={styles.stylingText}>{styling}</Text>
           </View>

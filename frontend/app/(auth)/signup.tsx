@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Link, router } from "expo-router";
 import { useAuth } from "../../src/api";
 import { colors, radii, spacing, typography, shadows } from "../../src/theme";
+import TourModal from "../../src/components/TourModal";
 
 export default function Signup() {
   const { signup } = useAuth();
@@ -15,6 +16,7 @@ export default function Signup() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showTour, setShowTour] = useState(false);
 
   const onSubmit = async () => {
     if (!email || !password) {
@@ -29,7 +31,8 @@ export default function Signup() {
     setLoading(true);
     try {
       await signup(email.trim().toLowerCase(), password, fullName.trim() || undefined);
-      router.replace("/quiz");
+      // Show tour prompt before navigating to quiz
+      setShowTour(true);
     } catch (e: any) {
       setError(e?.response?.data?.detail || "Signup failed");
     } finally {
@@ -37,16 +40,27 @@ export default function Signup() {
     }
   };
 
+  const handleStartTour = () => {
+    setShowTour(false);
+    router.replace("/onboarding-tour" as any);
+  };
+
+  const handleSkipTour = () => {
+    setShowTour(false);
+    router.replace("/quiz");
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
+      <TourModal visible={showTour} onStart={handleStartTour} onSkip={handleSkipTour} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.brandBlock}>
-            <Text style={styles.brand}>Lumi</Text>
-            <Text style={styles.tagline}>fashion · beauty · you</Text>
+            <Text style={styles.brand}>LumiBeauty</Text>
+            <Text style={styles.tagline}>beauty · skincare · you</Text>
           </View>
 
           <View style={styles.card}>

@@ -1,4 +1,4 @@
-"""Lumi backend — fashion & beauty discovery platform."""
+"""LumiBeauty backend — makeup & beauty discovery platform."""
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
@@ -21,6 +21,13 @@ import anthropic
 from seed_data import build_fashion_products, build_beauty_products
 from stores_seed import build_stores, CITY_CENTER
 
+# ---- new feature services (lazy-imported to keep startup fast) ----
+SKIMLINKS_PUB_ID = os.environ.get("SKIMLINKS_PUB_ID", "")
+PARLOA_API_KEY    = os.environ.get("PARLOA_API_KEY", "")
+PARLOA_AGENT_ID   = os.environ.get("PARLOA_AGENT_ID", "")
+PARLOA_EVENT_AGENT_ID = os.environ.get("PARLOA_EVENT_AGENT_ID", PARLOA_AGENT_ID)
+PARLOA_BASE_URL   = os.environ.get("PARLOA_BASE_URL", "https://api.parloa.com/v1")
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
@@ -35,13 +42,21 @@ if STRIPE_API_KEY:
     stripe.api_key = STRIPE_API_KEY
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:8081')
 
-client = AsyncIOMotorClient(MONGO_URL)
+# Motor is lazy — actual TCP+TLS handshake happens on first query.
+# Pass a short serverSelectionTimeoutMS so startup doesn't hang indefinitely
+# if the Atlas cluster is slow or the network blocks TLS (e.g. corporate wifi).
+client = AsyncIOMotorClient(
+    MONGO_URL,
+    serverSelectionTimeoutMS=15000,   # fail fast so Railway doesn't time out
+    connectTimeoutMS=10000,
+    socketTimeoutMS=10000,
+)
 db = client[DB_NAME]
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("lumi")
+logger = logging.getLogger("lumibeauty")
 
-app = FastAPI(title="Lumi API")
+app = FastAPI(title="LumiBeauty API")
 api = APIRouter(prefix="/api")
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -120,12 +135,50 @@ class CheckoutReq(BaseModel):
 class OutfitCreateReq(BaseModel):
     name: str
     product_ids: List[str]
+
+
+# ---- Feature 1: Vanity ----
+class VanityAnalyzeReq(BaseModel):
+    image_base64: str
+    media_type: str = "image/jpeg"
+
+class VanityCreateReq(BaseModel):
+    image_base64: Optional[str] = None
+    image_url: Optional[str] = None
+    brand: Optional[str] = None
+    product_name: str
+    category: str
+    shade: Optional[str] = None
+    attributes: Optional[Dict[str, Any]] = None
+
+# ---- Feature 2: Push devices ----
+class DeviceRegisterReq(BaseModel):
+    push_token: str
+
+# ---- Feature 3/4: Tutorial / Looks ----
+class EventSessionReq(BaseModel):
+    event_type: str
+
+class SaveLookReq(BaseModel):
+    event_type: str
+    items: List[Dict[str, Any]]
     occasion: Optional[str] = None
 
 
 class OutfitStyleReq(BaseModel):
     product_ids: List[str]
     occasion: Optional[str] = None  # e.g., "first date", "office", "beach wedding"
+
+
+class FeedbackReq(BaseModel):
+    action: str  # "like" | "dislike"
+
+
+class EventReq(BaseModel):
+    name: str
+    date: str          # ISO date string e.g. "2026-06-15"
+    event_type: str    # "work" | "date" | "party" | "wedding" | "travel" | "sport" | "casual"
+    notes: Optional[str] = None
 
 
 # ---------------------- Auth helpers ----------------------
@@ -167,23 +220,60 @@ async def get_current_user(creds: Optional[HTTPAuthorizationCredentials] = Depen
 # ---------------------- Startup: seed ----------------------
 @app.on_event("startup")
 async def on_startup():
-    fashion_count = await db.products.count_documents({"type": "fashion"})
-    if fashion_count == 0:
-        await db.products.insert_many(build_fashion_products())
-        logger.info("Seeded fashion products")
-    beauty_count = await db.products.count_documents({"type": "beauty"})
-    if beauty_count == 0:
-        await db.products.insert_many(build_beauty_products())
-        logger.info("Seeded beauty products")
-    stores_count = await db.stores.count_documents({})
-    if stores_count == 0:
-        await db.stores.insert_many(build_stores())
-        logger.info("Seeded stores")
+    """Seed the database on first boot. Non-fatal — server starts even if DB is unreachable."""
+    try:
+        fashion_count = await db.products.count_documents({"type": "fashion"})
+        if fashion_count == 0:
+            await db.products.insert_many(build_fashion_products())
+            logger.info("Seeded fashion products")
+        beauty_count = await db.products.count_documents({"type": "beauty"})
+        if beauty_count == 0:
+            await db.products.insert_many(build_beauty_products())
+            logger.info("Seeded beauty products")
+        stores_count = await db.stores.count_documents({})
+        if stores_count == 0:
+            await db.stores.insert_many(build_stores())
+            logger.info("Seeded stores")
+        # Seed event templates (idempotent upsert)
+        try:
+            from services.looks_service import EVENT_TEMPLATES
+            for tmpl in EVENT_TEMPLATES:
+                await db.event_templates.update_one(
+                    {"event_type": tmpl["event_type"]}, {"$set": tmpl}, upsert=True
+                )
+            logger.info("Event templates ready")
+        except Exception as _e:
+            logger.warning(f"Event templates seed skipped: {_e}")
+        # Start price-check scheduler
+        try:
+            from scheduler import init_scheduler
+            init_scheduler(db)
+        except Exception as _e:
+            logger.warning(f"Scheduler not started: {_e}")
+        logger.info("Database ready ✅")
+    except Exception as exc:
+        # Don't crash the server — Railway/health checks still pass.
+        # The first real user request will surface a proper DB error if needed.
+        logger.warning(f"Startup seeding skipped (DB unreachable): {exc}")
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+
+
+# ---------------------- Admin: reseed ----------------------
+@api.post("/admin/reseed")
+async def reseed_db(secret: str = ""):
+    """Force-drop and re-seed all products. Pass ?secret=lumibeauty-reseed to authorise."""
+    if secret != "lumibeauty-reseed":
+        raise HTTPException(status_code=403, detail="Invalid reseed secret")
+    await db.products.delete_many({})
+    await db.stores.delete_many({})
+    await db.products.insert_many(build_fashion_products())
+    await db.products.insert_many(build_beauty_products())
+    await db.stores.insert_many(build_stores())
+    return {"status": "ok", "message": "Database reseeded with latest data"}
 
 
 # ---------------------- Auth routes ----------------------
@@ -613,7 +703,7 @@ async def latest_scan(current=Depends(get_current_user)):
 
 
 # ---------------------- AI Stylist Chat ----------------------
-STYLIST_SYSTEM = """You are Lumi, a warm and stylish AI personal shopper. You help users build outfits, suggest looks for specific occasions (weddings, work, dates, nightlife), recommend pieces by style identity, and consider weather and budget. Keep responses concise (3-5 sentences), friendly, and visual — describe textures, silhouettes, colors. Suggest specific item types (e.g., 'an oversized linen blazer in stone'). Never invent brand stock or links. Ask one short follow-up question when helpful."""
+STYLIST_SYSTEM = """You are LumiBeauty, a warm and knowledgeable AI beauty advisor with memory across every conversation. You help users build makeup looks, skincare routines, and beauty plans for specific occasions (weddings, work, dates, nights out). You recommend products by skin type, undertone, finish preference, and budget. Keep responses concise (3-5 sentences), friendly, and sensory — describe textures, finishes, pigmentation, and how products layer. Suggest specific product types (e.g., 'a satin-finish foundation in a neutral undertone'). Never invent brand stock or links. Ask one short follow-up question when helpful. If the user wants very personalised help, proactively offer to connect them with a human beauty consultant by saying: 'I can also connect you with a real beauty consultant — just say "escalate" and I'll arrange it.'"""
 
 
 @api.post("/stylist/chat")
@@ -621,14 +711,43 @@ async def stylist_chat(req: StylistChatReq, current=Depends(get_current_user)):
     if not ANTHROPIC_API_KEY:
         raise HTTPException(503, "AI features require ANTHROPIC_API_KEY in backend .env")
 
+    # Auto-escalate if user says "escalate"
+    if req.message.strip().lower() in ("escalate", "human stylist", "real stylist", "connect me"):
+        esc = await escalate_to_human(current)
+        return {
+            "session_id": req.session_id or str(uuid.uuid4()),
+            "reply": f"Done! {esc['message']} I've noted your request. In the meantime, I'm still here to help — what were you looking for?",
+            "escalated": True,
+        }
+
     session_id = req.session_id or str(uuid.uuid4())
 
-    # Build system message with user context
+    # ── Build rich personalised system context ───────────────────────────────
     user = await db.users.find_one({"id": current["id"]}, {"_id": 0})
     style_id = user.get("style_identity") if user else None
     system = STYLIST_SYSTEM
     if style_id:
-        system += f"\n\nThe user's style identity is: {style_id}."
+        system += f"\n\nStyle identity: {style_id}."
+
+    # Cross-session memory: recent likes
+    liked = await db.feedback.find(
+        {"user_id": current["id"], "action": "like"}, {"_id": 0}
+    ).sort("updated_at", -1).to_list(length=10)
+    if liked:
+        liked_desc = ", ".join(
+            f"{fb['brand']} {fb.get('style', '')} (${fb.get('price', '?'):.0f})" for fb in liked[:6]
+        )
+        system += f"\n\nProducts the user has liked recently: {liked_desc}. Use this to personalise suggestions without being asked."
+
+    # Upcoming events — proactive planning
+    from datetime import date as _date
+    today_iso = _date.today().isoformat()
+    events = await db.events.find(
+        {"user_id": current["id"], "date": {"$gte": today_iso}}, {"_id": 0}
+    ).sort("date", 1).to_list(length=5)
+    if events:
+        ev_strs = [f"{e['name']} on {e['date'][:10]} ({e['event_type']})" for e in events]
+        system += f"\n\nUpcoming occasions: {'; '.join(ev_strs)}. Proactively reference these when they are relevant to what the user is asking."
 
     # Load prior messages in this session for context
     prior = await db.chat_messages.find(
@@ -1094,7 +1213,7 @@ async def list_orders(current=Depends(get_current_user)):
 
 
 # ---------------------- Outfits ----------------------
-OUTFIT_STYLIST_SYSTEM = """You are Lumi's outfit stylist. The user picks several specific items from the catalog. Your job: in 4-6 sentences, describe a complete outfit using THESE exact pieces, calling each by its brand+name, and explain the styling rationale (silhouette, color story, occasion-fit). End with one optional accessory or finishing-touch suggestion. Be specific, warm, and confident — like a personal shopper. No bullet lists, no markdown."""
+OUTFIT_STYLIST_SYSTEM = """You are LumiBeauty's look advisor. The user picks several specific beauty products from the catalog. Your job: in 4-6 sentences, describe a complete makeup or skincare look using THESE exact products, calling each by its brand+name, and explain the application rationale (order of layers, blending technique, finish synergy, occasion-fit). End with one optional finishing touch suggestion. Be specific, warm, and confident — like a professional makeup artist. No bullet lists, no markdown."""
 
 
 @api.post("/outfits/style")
@@ -1206,10 +1325,406 @@ async def delete_outfit(outfit_id: str, current=Depends(get_current_user)):
     return {"status": "removed"}
 
 
+# ---------------------- Product Feedback (like / dislike) ----------------------
+
+@api.post("/products/{product_id}/feedback")
+async def product_feedback(product_id: str, req: FeedbackReq, current=Depends(get_current_user)):
+    """Record a like or dislike. Upserts so switching like→dislike works."""
+    if req.action not in ("like", "dislike"):
+        raise HTTPException(400, "action must be 'like' or 'dislike'")
+    product = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not product:
+        raise HTTPException(404, "Product not found")
+    await db.feedback.update_one(
+        {"user_id": current["id"], "product_id": product_id},
+        {"$set": {
+            "user_id": current["id"],
+            "product_id": product_id,
+            "action": req.action,
+            "brand": product.get("brand"),
+            "style": product.get("style"),
+            "category": product.get("category"),
+            "colors": product.get("colors", []),
+            "price": product.get("price"),
+            "type": product.get("type"),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {"status": "ok", "action": req.action}
+
+
+@api.delete("/products/{product_id}/feedback")
+async def remove_feedback(product_id: str, current=Depends(get_current_user)):
+    """Remove feedback (un-like / un-dislike)."""
+    await db.feedback.delete_one({"user_id": current["id"], "product_id": product_id})
+    return {"status": "removed"}
+
+
+@api.get("/products/{product_id}/feedback")
+async def get_product_feedback(product_id: str, current=Depends(get_current_user)):
+    fb = await db.feedback.find_one(
+        {"user_id": current["id"], "product_id": product_id}, {"_id": 0}
+    )
+    return {"action": fb["action"] if fb else None}
+
+
+@api.get("/feedback/liked")
+async def get_liked_products(current=Depends(get_current_user)):
+    """Return all products the user has liked, newest first."""
+    liked = await db.feedback.find(
+        {"user_id": current["id"], "action": "like"}, {"_id": 0}
+    ).sort("updated_at", -1).to_list(length=200)
+    product_ids = [fb["product_id"] for fb in liked]
+    products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(length=200)
+    p_map = {p["id"]: p for p in products}
+    # Preserve liked order
+    ordered = [p_map[pid] for pid in product_ids if pid in p_map]
+    return {"items": ordered}
+
+
+# ---------------------- Evolving Aesthetic Profile ----------------------
+
+def _aesthetic_summary(top_styles: list, top_brands: list, top_colors: list) -> str:
+    if not top_styles and not top_brands:
+        return "Like items to build your aesthetic profile."
+    style = top_styles[0]["style"].title() if top_styles else "Eclectic"
+    brand = top_brands[0]["brand"] if top_brands else None
+    color = top_colors[0]["color"] if top_colors else None
+    parts = [f"Your taste leans {style}"]
+    if brand:
+        parts.append(f"with an affinity for {brand}")
+    if color:
+        parts.append(f"and a preference for {color} tones")
+    return ". ".join(parts) + "."
+
+
+@api.get("/profile/aesthetic")
+async def aesthetic_profile(current=Depends(get_current_user)):
+    """Compute an evolving aesthetic profile from the user's like history."""
+    liked = await db.feedback.find(
+        {"user_id": current["id"], "action": "like"}, {"_id": 0}
+    ).to_list(length=500)
+    disliked = await db.feedback.find(
+        {"user_id": current["id"], "action": "dislike"}, {"_id": 0}
+    ).to_list(length=500)
+
+    brand_scores: Dict[str, int] = {}
+    style_scores: Dict[str, int] = {}
+    color_scores: Dict[str, int] = {}
+    price_total = 0.0
+
+    for fb in liked:
+        b = fb.get("brand") or ""
+        s = fb.get("style") or ""
+        if b:
+            brand_scores[b] = brand_scores.get(b, 0) + 1
+        if s:
+            style_scores[s] = style_scores.get(s, 0) + 1
+        for c in fb.get("colors", []):
+            color_scores[c] = color_scores.get(c, 0) + 1
+        price_total += fb.get("price") or 0
+
+    top_brands = sorted(brand_scores.items(), key=lambda x: x[1], reverse=True)[:5]
+    top_styles = sorted(style_scores.items(), key=lambda x: x[1], reverse=True)[:3]
+    top_colors = sorted(color_scores.items(), key=lambda x: x[1], reverse=True)[:5]
+    avg_price = round(price_total / len(liked), 2) if liked else None
+
+    top_brands_out = [{"brand": b, "likes": n} for b, n in top_brands]
+    top_styles_out = [{"style": s, "likes": n} for s, n in top_styles]
+    top_colors_out = [{"color": c, "likes": n} for c, n in top_colors]
+
+    return {
+        "total_liked": len(liked),
+        "total_disliked": len(disliked),
+        "top_brands": top_brands_out,
+        "top_styles": top_styles_out,
+        "top_colors": top_colors_out,
+        "avg_liked_price": avg_price,
+        "aesthetic_summary": _aesthetic_summary(top_styles_out, top_brands_out, top_colors_out),
+    }
+
+
+# ---------------------- Events / Occasions ----------------------
+
+@api.get("/events")
+async def list_events(current=Depends(get_current_user)):
+    from datetime import date
+    today = date.today().isoformat()
+    events = await db.events.find(
+        {"user_id": current["id"], "date": {"$gte": today}}, {"_id": 0}
+    ).sort("date", 1).to_list(length=50)
+    return {"items": events}
+
+
+@api.post("/events")
+async def create_event(req: EventReq, current=Depends(get_current_user)):
+    event = {
+        "id": str(uuid.uuid4()),
+        "user_id": current["id"],
+        "name": req.name,
+        "date": req.date,
+        "event_type": req.event_type,
+        "notes": req.notes,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.events.insert_one(event)
+    return {k: v for k, v in event.items() if k != "_id"}
+
+
+@api.delete("/events/{event_id}")
+async def delete_event_item(event_id: str, current=Depends(get_current_user)):
+    await db.events.delete_one({"id": event_id, "user_id": current["id"]})
+    return {"status": "removed"}
+
+
+# ---------------------- Proactive Suggestions ----------------------
+
+_EVENT_STYLES: Dict[str, List[str]] = {
+    "work":    ["corporate", "quiet luxury", "minimal"],
+    "date":    ["quiet luxury", "casual", "old money"],
+    "party":   ["streetwear", "vintage", "old money"],
+    "wedding": ["quiet luxury", "old money", "vintage"],
+    "travel":  ["casual", "athletic", "minimal"],
+    "sport":   ["athletic"],
+    "casual":  ["casual", "minimal", "streetwear"],
+}
+
+
+@api.get("/suggestions")
+async def proactive_suggestions(current=Depends(get_current_user)):
+    """Return outfit suggestions for each upcoming event, personalised by liked brands."""
+    from datetime import date
+    today = date.today().isoformat()
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+
+    events = await db.events.find(
+        {"user_id": current["id"], "date": {"$gte": today, "$lte": future}}, {"_id": 0}
+    ).sort("date", 1).to_list(length=10)
+
+    if not events:
+        return {"suggestions": [], "has_events": False}
+
+    liked = await db.feedback.find(
+        {"user_id": current["id"], "action": "like"}, {"_id": 0}
+    ).to_list(length=200)
+    liked_brands: List[str] = list({fb["brand"] for fb in liked if fb.get("brand")})
+
+    suggestions = []
+    for event in events[:4]:
+        styles = _EVENT_STYLES.get(event["event_type"], ["casual"])
+        q: Dict[str, Any] = {"type": "fashion", "style": {"$in": styles}}
+
+        # Prefer liked brands; fall back to any brand
+        if liked_brands:
+            products = await db.products.find(
+                {**q, "brand": {"$in": liked_brands}}, {"_id": 0}
+            ).limit(4).to_list(length=4)
+            if len(products) < 2:
+                products = await db.products.find(q, {"_id": 0}).limit(4).to_list(length=4)
+        else:
+            products = await db.products.find(q, {"_id": 0}).limit(4).to_list(length=4)
+
+        days_away = (
+            datetime.strptime(event["date"], "%Y-%m-%d").date() - date.today()
+        ).days
+        urgency = "Tomorrow!" if days_away <= 1 else f"In {days_away} days" if days_away <= 7 else event["date"][:10]
+
+        if products:
+            suggestions.append({
+                "event": event,
+                "urgency": urgency,
+                "products": products,
+                "reason": f"Outfits for your {event['name']} · {urgency}",
+            })
+
+    return {"suggestions": suggestions, "has_events": True}
+
+
+# ---------------------- Human Escalation ----------------------
+
+@api.post("/stylist/escalate")
+async def escalate_to_human(current=Depends(get_current_user)):
+    """Log an escalation request. In production this would notify a human stylist."""
+    await db.escalations.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": current["id"],
+        "user_email": current.get("email"),
+        "requested_at": datetime.now(timezone.utc).isoformat(),
+        "status": "pending",
+    })
+    return {
+        "status": "requested",
+        "message": "A human stylist will reach out to you within 24 hours via email.",
+        "email": current.get("email"),
+    }
+
+
+# =====================================================================
+# Feature 1 — My Vanity (wardrobe/beauty inventory)
+# =====================================================================
+
+@api.post("/vanity/analyze")
+async def analyze_vanity_image(req: VanityAnalyzeReq, current=Depends(get_current_user)):
+    """Run Claude vision on a photo; return detected product attributes for user to confirm."""
+    try:
+        from services.vanity_service import analyze_image_with_vision
+        import base64
+        image_bytes = base64.b64decode(req.image_base64)
+        result = await analyze_image_with_vision(image_bytes, req.media_type)
+        return result
+    except Exception as e:
+        logger.error(f"Vanity analyze error: {e}")
+        raise HTTPException(500, f"Vision analysis failed: {str(e)}")
+
+
+@api.post("/vanity")
+async def create_vanity_item(req: VanityCreateReq, current=Depends(get_current_user)):
+    """Save a confirmed inventory item."""
+    now = datetime.now(timezone.utc).isoformat()
+    item = {
+        "id": str(uuid.uuid4()),
+        "user_id": current["id"],
+        "image_url": req.image_url,
+        "image_base64": req.image_base64,  # kept for offline display
+        "brand": req.brand,
+        "product_name": req.product_name,
+        "category": req.category,
+        "shade": req.shade,
+        "attributes": req.attributes or {},
+        "created_at": now,
+    }
+    await db.inventory.insert_one({**item, "_id": item["id"]})
+    item.pop("_id", None)
+    return item
+
+
+@api.get("/vanity")
+async def get_vanity(current=Depends(get_current_user)):
+    """Return all inventory items for the current user."""
+    from services.vanity_service import get_user_inventory
+    items = await get_user_inventory(db, current["id"])
+    return {"items": items}
+
+
+@api.delete("/vanity/{item_id}")
+async def delete_vanity_item(item_id: str, current=Depends(get_current_user)):
+    res = await db.inventory.delete_one({"id": item_id, "user_id": current["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Item not found")
+    return {"ok": True}
+
+
+# =====================================================================
+# Feature 2 — Push notification device registration
+# =====================================================================
+
+@api.post("/devices/register")
+async def register_device(req: DeviceRegisterReq, current=Depends(get_current_user)):
+    """Store a user's Expo push token server-side."""
+    await db.user_devices.update_one(
+        {"push_token": req.push_token},
+        {"$set": {
+            "user_id": current["id"],
+            "push_token": req.push_token,
+            "registered_at": datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@api.delete("/devices/{push_token}")
+async def unregister_device(push_token: str, current=Depends(get_current_user)):
+    await db.user_devices.delete_one({"push_token": push_token, "user_id": current["id"]})
+    return {"ok": True}
+
+
+# =====================================================================
+# Feature 3 — Parloa voice-agent onboarding tour
+# =====================================================================
+
+@api.post("/tutorial/session")
+async def create_tutorial_session(current=Depends(get_current_user)):
+    """Mint a Parloa session token for the onboarding tour. Credentials stay server-side."""
+    from services.parloa_service import mint_session_token, TUTORIAL_STEPS
+    session = await mint_session_token(
+        agent_id=PARLOA_AGENT_ID or "onboarding",
+        metadata={"user_id": current["id"], "tour": "onboarding"},
+    )
+    return {**session, "steps": TUTORIAL_STEPS}
+
+
+# =====================================================================
+# Feature 4 — Event-specific style tutorials
+# =====================================================================
+
+@api.post("/tutorial/event-session")
+async def create_event_tutorial_session(req: EventSessionReq, current=Depends(get_current_user)):
+    """Mint a Parloa session token for an event-specific style tutorial."""
+    from services.parloa_service import mint_session_token
+    session = await mint_session_token(
+        agent_id=PARLOA_EVENT_AGENT_ID or "event-tutorial",
+        metadata={"user_id": current["id"], "event_type": req.event_type},
+    )
+    return session
+
+
+@api.get("/events/templates")
+async def list_event_templates():
+    """Return all event templates (no auth required — used in discovery)."""
+    from services.looks_service import get_all_templates
+    templates = await get_all_templates(db)
+    return {"templates": templates}
+
+
+@api.get("/events/templates/{event_type}")
+async def get_event_template(event_type: str):
+    """Return a single event template by type."""
+    from services.looks_service import get_template
+    tmpl = await get_template(db, event_type)
+    if not tmpl:
+        raise HTTPException(404, "Event template not found")
+    return tmpl
+
+
+@api.get("/looks/vanity-match/{event_type}")
+async def match_looks_to_vanity(event_type: str, current=Depends(get_current_user)):
+    """Cross-reference user's inventory with event template steps; fill gaps from catalog."""
+    from services.looks_service import build_look_steps_with_matches
+    steps = await build_look_steps_with_matches(db, current["id"], event_type)
+    return {"event_type": event_type, "steps": steps}
+
+
+@api.post("/looks")
+async def save_look(req: SaveLookReq, current=Depends(get_current_user)):
+    """Persist a saved look (event + selected items)."""
+    from services.looks_service import save_look as _save
+    look = await _save(db, current["id"], req.event_type, req.items)
+    return look
+
+
+@api.get("/looks")
+async def get_looks(current=Depends(get_current_user)):
+    """Return all saved looks for the current user."""
+    from services.looks_service import get_user_looks
+    looks = await get_user_looks(db, current["id"])
+    return {"looks": looks}
+
+
+@api.delete("/looks/{look_id}")
+async def delete_look(look_id: str, current=Depends(get_current_user)):
+    from services.looks_service import delete_look as _del
+    deleted = await _del(db, current["id"], look_id)
+    if not deleted:
+        raise HTTPException(404, "Look not found")
+    return {"ok": True}
+
+
 # ---------------------- Health ----------------------
 @api.get("/")
 async def root():
-    return {"name": "Lumi API", "status": "ok"}
+    return {"name": "LumiBeauty API", "status": "ok"}
 
 
 app.include_router(api)

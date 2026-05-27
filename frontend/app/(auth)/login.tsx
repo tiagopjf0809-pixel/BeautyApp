@@ -40,8 +40,8 @@ export default function Login() {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.brandBlock}>
-            <Text style={styles.brand}>Lumi</Text>
-            <Text style={styles.tagline}>fashion · beauty · you</Text>
+            <Text style={styles.brand}>LumiBeauty</Text>
+            <Text style={styles.tagline}>beauty · skincare · you</Text>
           </View>
 
           <View style={styles.card}>

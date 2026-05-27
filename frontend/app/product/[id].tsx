@@ -136,7 +136,10 @@ export default function ProductDetail() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={{ paddingBottom: 130 }}>
         <View style={styles.imgWrap}>
-          <Image source={{ uri: p.image }} style={styles.img} />
+          <Image
+            source={{ uri: (p.color_images && color && p.color_images[color]) ? p.color_images[color] : p.image }}
+            style={styles.img}
+          />
           <TouchableOpacity testID="back-button" style={styles.backBtn} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={20} color={colors.textMain} />
           </TouchableOpacity>

@@ -10,8 +10,8 @@ export default function Index() {
   if (loading) {
     return (
       <View style={styles.container} testID="splash-screen">
-        <Text style={[typography.h1, { fontStyle: "italic" }]}>Lumi</Text>
-        <Text style={[typography.small, { marginTop: 8 }]}>fashion · beauty · you</Text>
+        <Text style={[typography.h1, { fontStyle: "italic" }]}>LumiBeauty</Text>
+        <Text style={[typography.small, { marginTop: 8 }]}>beauty · skincare · you</Text>
         <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
       </View>
     );

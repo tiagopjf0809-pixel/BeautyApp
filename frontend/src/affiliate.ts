@@ -101,6 +101,7 @@ function skimlinkUrl(destinationUrl: string): string {
 // ─── Brand search URL templates ───────────────────────────────────────────────
 
 export const BRAND_SEARCH_URLS: Record<string, (productName: string) => string> = {
+  // Fashion
   "Zara":              (n) => `https://www.zara.com/us/en/search?searchTerm=${encodeURIComponent(n)}`,
   "H&M":               (n) => `https://www2.hm.com/en_us/search-results.html?q=${encodeURIComponent(n)}`,
   "Uniqlo":            (n) => `https://www.uniqlo.com/us/en/search?q=${encodeURIComponent(n)}`,
@@ -111,9 +112,30 @@ export const BRAND_SEARCH_URLS: Record<string, (productName: string) => string> 
   "Ganni":             (n) => `https://www.ganni.com/en-us/search?q=${encodeURIComponent(n)}`,
   "Levi's":            (n) => `https://www.levi.com/US/en_US/search?keywords=${encodeURIComponent(n)}`,
   "Acne Studios":      (n) => `https://www.acnestudios.com/us/en/search?q=${encodeURIComponent(n)}`,
+  "ASOS":              (n) => `https://www.asos.com/search/?q=${encodeURIComponent(n)}`,
+  "Mango":             (n) => `https://shop.mango.com/us/search?term=${encodeURIComponent(n)}`,
+  "& Other Stories":   (n) => `https://www.stories.com/en_usd/search.html?q=${encodeURIComponent(n)}`,
+  "Weekday":           (n) => `https://www.weekday.com/en_usd/search.html?q=${encodeURIComponent(n)}`,
+  "Massimo Dutti":     (n) => `https://www.massimodutti.com/us/search?q=${encodeURIComponent(n)}`,
+  "Ted Baker":         (n) => `https://www.tedbaker.com/us/search?q=${encodeURIComponent(n)}`,
+  "AllSaints":         (n) => `https://www.allsaints.com/us/search/?q=${encodeURIComponent(n)}`,
+  "Sandro":            (n) => `https://us.sandro-paris.com/en/search?q=${encodeURIComponent(n)}`,
+  "Nike":              (n) => `https://www.nike.com/search?q=${encodeURIComponent(n)}`,
+  "Adidas":            (n) => `https://www.adidas.com/us/search?q=${encodeURIComponent(n)}`,
+  "Ralph Lauren":      (n) => `https://www.ralphlauren.com/search?query=${encodeURIComponent(n)}`,
+  "Free People":       (n) => `https://www.freepeople.com/search/?q=${encodeURIComponent(n)}`,
+  // Beauty
   "Fenty Beauty":      (n) => `https://fentybeauty.com/search?q=${encodeURIComponent(n)}`,
   "Rare Beauty":       (n) => `https://www.rarebeauty.com/search?q=${encodeURIComponent(n)}`,
   "Charlotte Tilbury": (n) => `https://www.charlottetilbury.com/us/search/${encodeURIComponent(n)}`,
+  "Sephora Collection":(n) => `https://www.sephora.com/search?keyword=${encodeURIComponent(n)}`,
+  "MAC Cosmetics":     (n) => `https://www.maccosmetics.com/search?q=${encodeURIComponent(n)}`,
+  "Glossier":          (n) => `https://www.glossier.com/search?query=${encodeURIComponent(n)}`,
+  "NARS":              (n) => `https://www.narscosmetics.com/search?q=${encodeURIComponent(n)}`,
+  "Too Faced":         (n) => `https://www.toofaced.com/search?q=${encodeURIComponent(n)}`,
+  "Urban Decay":       (n) => `https://www.urbandecay.com/search?q=${encodeURIComponent(n)}`,
+  "Benefit Cosmetics": (n) => `https://www.benefitcosmetics.com/en-us/search#q=${encodeURIComponent(n)}`,
+  "NYX":               (n) => `https://www.nyxcosmetics.com/search?q=${encodeURIComponent(n)}`,
 };
 
 // ─── Main export ──────────────────────────────────────────────────────────────

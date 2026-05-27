@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Location from "expo-location";
 import { api } from "../src/api";
 import { colors, radii, spacing, typography, shadows } from "../src/theme";
 
@@ -13,7 +14,7 @@ type Store = {
   id: string; name: string; brand: string; address: string;
   lat: number; lng: number; hours: string; phone: string;
   distance_km: number; in_stock: boolean; stock_count: number;
-  price: number | null; is_partner: boolean;
+  price: number | null; is_partner: boolean; website?: string;
 };
 
 const MAP_WIDTH = 360;
@@ -43,14 +44,50 @@ export default function Stores() {
   const [selected, setSelected] = useState<Store | null>(null);
   const [reserving, setReserving] = useState(false);
   const [reserveStatus, setReserveStatus] = useState<string | null>(null);
+  const [locationLabel, setLocationLabel] = useState<string>("Locating…");
 
   useEffect(() => {
-    setLoading(true);
-    const params: any = { radius_km: 50 };
-    if (product_id) params.product_id = product_id;
-    api.get("/stores/nearby", { params })
-      .then((r) => setData(r.data))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+
+    async function fetchStores() {
+      setLoading(true);
+
+      // Request GPS permission and get real device coordinates
+      let coords: { lat: number; lng: number } | null = null;
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === "granted") {
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          setLocationLabel("Your location");
+        } else {
+          setLocationLabel("All stores");
+        }
+      } catch {
+        setLocationLabel("All stores");
+      }
+
+      if (cancelled) return;
+
+      const params: any = { radius_km: 50 };
+      if (product_id) params.product_id = product_id;
+      if (coords) {
+        params.lat = coords.lat;
+        params.lng = coords.lng;
+      }
+
+      try {
+        const r = await api.get("/stores/nearby", { params });
+        if (!cancelled) setData(r.data);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    fetchStores();
+    return () => { cancelled = true; };
   }, [product_id]);
 
   const reserve = async (s: Store) => {
@@ -69,9 +106,26 @@ export default function Stores() {
     }
   };
 
-  const openDirections = (s: Store) => {
-    const q = encodeURIComponent(s.address);
-    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`);
+  const openDirections = async (s: Store) => {
+    const label = encodeURIComponent(s.name);
+    const { lat, lng } = s;
+    // Apple Maps native (iOS) — opens turn-by-turn driving directions
+    const appleUrl = `maps://maps.apple.com/?ll=${lat},${lng}&q=${label}&dirflg=d`;
+    // Google Maps app scheme (if installed)
+    const googleAppUrl = `comgooglemaps://?daddr=${lat},${lng}&directionsmode=driving`;
+    // Universal Google Maps web fallback
+    const googleWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+    try {
+      const canApple = await Linking.canOpenURL(appleUrl);
+      if (canApple) { Linking.openURL(appleUrl); return; }
+      const canGoogle = await Linking.canOpenURL(googleAppUrl);
+      if (canGoogle) { Linking.openURL(googleAppUrl); return; }
+    } catch {}
+    Linking.openURL(googleWebUrl);
+  };
+
+  const openWebsite = (s: Store) => {
+    if (s.website) Linking.openURL(s.website);
   };
 
   if (loading || !data) {
@@ -154,7 +208,7 @@ export default function Stores() {
             })}
           </View>
           <Text style={styles.mapCaption}>
-            Showing {stores.length} stores · {stores.filter(s => s.in_stock).length} with stock
+            {locationLabel} · {stores.length} stores · {stores.filter(s => s.in_stock).length} with stock
           </Text>
         </View>
 
@@ -179,7 +233,7 @@ export default function Stores() {
                 <Text style={styles.storeAddr} numberOfLines={1}>{s.address}</Text>
                 <View style={styles.metaRow}>
                   <Ionicons name="location-outline" size={11} color={colors.textMuted} />
-                  <Text style={styles.metaText}>{s.distance_km} km</Text>
+                  <Text style={styles.metaText}>{(s.distance_km * 0.621371).toFixed(1)} mi</Text>
                   <Text style={styles.dot}>·</Text>
                   {s.in_stock ? (
                     <>
@@ -228,7 +282,7 @@ export default function Stores() {
             </View>
             <Text style={styles.sheetAddr}>{selected.address}</Text>
 
-            <View style={styles.kvRow}><Text style={styles.k}>Distance</Text><Text style={styles.v}>{selected.distance_km} km</Text></View>
+            <View style={styles.kvRow}><Text style={styles.k}>Distance</Text><Text style={styles.v}>{(selected.distance_km * 0.621371).toFixed(1)} mi ({selected.distance_km} km)</Text></View>
             <View style={styles.kvRow}><Text style={styles.k}>Hours</Text><Text style={styles.v}>{selected.hours}</Text></View>
             <View style={styles.kvRow}><Text style={styles.k}>Phone</Text><Text style={styles.v}>{selected.phone}</Text></View>
             <View style={styles.kvRow}>
@@ -269,6 +323,17 @@ export default function Stores() {
                 </TouchableOpacity>
               )}
             </View>
+
+            {selected.website && (
+              <TouchableOpacity
+                testID="store-website"
+                style={styles.websiteBtn}
+                onPress={() => openWebsite(selected)}
+              >
+                <Ionicons name="globe-outline" size={14} color={colors.primary} />
+                <Text style={styles.websiteBtnText}>Check stock online at {selected.brand}.com →</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </Modal>
@@ -376,6 +441,14 @@ const styles = StyleSheet.create({
     paddingVertical: 14, borderRadius: radii.pill, backgroundColor: colors.ctaBg, ...shadows.cta,
   },
   solidBtnText: { fontSize: 13, fontWeight: "600", color: "#fff" },
+
+  websiteBtn: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    marginTop: spacing.md, paddingVertical: 12, paddingHorizontal: 14,
+    borderRadius: radii.lg, backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1, borderColor: colors.borderSoft,
+  },
+  websiteBtnText: { fontSize: 13, color: colors.primary, fontWeight: "600", flex: 1 },
 
   toast: {
     position: "absolute", bottom: 30, alignSelf: "center",
