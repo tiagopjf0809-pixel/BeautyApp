@@ -1,0 +1,17 @@
+run = "uvicorn server:app --host 0.0.0.0 --port 8080 --reload"
+entrypoint = "server.py"
+modules = ["python-3.11"]
+
+[nix]
+channel = "stable-24_05"
+
+[deployment]
+run = ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port 8080"]
+deploymentTarget = "cloudrun"
+
+[env]
+PORT = "8080"
+
+[[ports]]
+localPort = 8080
+externalPort = 80

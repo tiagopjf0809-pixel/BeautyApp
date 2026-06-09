@@ -1,6 +1,6 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Platform, View, StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { colors } from "../../src/theme";
 
 export default function TabsLayout() {
@@ -8,11 +8,11 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.textMain,
+        tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: { fontSize: 10, fontWeight: "600", letterSpacing: 0.5, marginBottom: 4 },
         tabBarStyle: {
-          backgroundColor: "#FFFFFFEE",
+          backgroundColor: colors.surface,
           borderTopColor: colors.border,
           borderTopWidth: StyleSheet.hairlineWidth,
           height: Platform.OS === "ios" ? 84 : 64,
@@ -32,16 +32,16 @@ export default function TabsLayout() {
         name="beauty"
         options={{
           title: "Beauty",
-          tabBarIcon: ({ color, size }) => <Ionicons name="sparkles-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size }) => <Ionicons name="flower-outline" size={size} color={color} />,
           tabBarButtonTestID: "tab-beauty",
         }}
       />
       <Tabs.Screen
         name="stylist"
         options={{
-          title: "Stylist",
-          tabBarIcon: ({ color, size }) => <Ionicons name="chatbubbles-outline" size={size} color={color} />,
-          tabBarButtonTestID: "tab-stylist",
+          title: "Advisor",
+          tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses-outline" size={size} color={color} />,
+          tabBarButtonTestID: "tab-advisor",
         }}
       />
       <Tabs.Screen

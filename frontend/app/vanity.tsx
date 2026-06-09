@@ -143,7 +143,7 @@ export default function Vanity() {
         <View style={styles.emptyState}>
           <Ionicons name="color-palette-outline" size={56} color={colors.border} />
           <Text style={styles.emptyTitle}>Photograph your collection</Text>
-          <Text style={styles.emptyBody">
+          <Text style={styles.emptyBody}>
             Add products from your beauty shelf and LumiBeauty will suggest looks using what you already own.
           </Text>
         </View>

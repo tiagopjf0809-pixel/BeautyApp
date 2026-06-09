@@ -19,20 +19,20 @@ type Suggestion = {
 };
 
 const EVENT_TYPE_PROMPTS: Record<string, string> = {
-  work:    "What should I wear for a work event?",
-  date:    "Help me style an outfit for a date night",
-  party:   "What's a great party look?",
-  wedding: "Help me dress for a wedding",
-  travel:  "Suggest a travel-ready outfit",
-  sport:   "What should I wear to the gym?",
-  casual:  "Style a casual weekend outfit for me",
+  work:    "What's a polished everyday makeup look for work?",
+  date:    "Help me build a glowing makeup look for a date night",
+  party:   "What's a great glam party makeup look?",
+  wedding: "Help me create a wedding guest makeup look",
+  travel:  "Suggest a minimal, long-lasting travel makeup routine",
+  sport:   "What's the best no-makeup makeup look for an active day?",
+  casual:  "Style a fresh, effortless casual makeup look for me",
 };
 
 const SUGGESTIONS = [
-  "Outfit for a first date next week",
-  "Build a capsule wardrobe under $300",
-  "What to wear to a beach wedding",
-  "Athleisure for a coffee run",
+  "What foundation shade suits fair skin with warm undertones?",
+  "Help me build a dewy skin look under $100",
+  "Best products for a smoky eye for deep skin tones",
+  "My skincare routine for oily, combination skin",
 ];
 
 export default function Stylist() {
@@ -47,7 +47,7 @@ export default function Stylist() {
   useEffect(() => {
     setMessages([{
       role: "assistant",
-      content: "Hi, I'm your LumiBeauty advisor — and I remember our past conversations. Tell me about an occasion, your look goals, or just say what's on your mind.",
+      content: "Hi, I'm your LumiBeauty advisor ✨ Tell me your skin type, an occasion you're getting ready for, or a look you're trying to achieve — I'll recommend products and techniques tailored to you.",
     }]);
   }, []);
 
@@ -118,11 +118,11 @@ export default function Stylist() {
             <TouchableOpacity
               testID="open-outfit-builder"
               style={styles.outfitBtn}
-              onPress={() => router.push("/outfit-builder")}
+              onPress={() => router.push("/routine" as any)}
               activeOpacity={0.85}
             >
-              <Ionicons name="shirt-outline" size={14} color="#fff" />
-              <Text style={styles.outfitBtnText}>Build outfit</Text>
+              <Ionicons name="sparkles-outline" size={14} color="#fff" />
+              <Text style={styles.outfitBtnText}>My routine</Text>
             </TouchableOpacity>
           </View>
         </View>

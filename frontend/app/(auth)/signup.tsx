@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Link, router } from "expo-router";
-import { useAuth } from "../../src/api";
+import { useAuth, friendlyAuthError } from "../../src/api";
 import { colors, radii, spacing, typography, shadows } from "../../src/theme";
 import TourModal from "../../src/components/TourModal";
 
@@ -34,7 +34,7 @@ export default function Signup() {
       // Show tour prompt before navigating to quiz
       setShowTour(true);
     } catch (e: any) {
-      setError(e?.response?.data?.detail || "Signup failed");
+      setError(friendlyAuthError(e));
     } finally {
       setLoading(false);
     }
@@ -75,6 +75,8 @@ export default function Signup() {
               placeholderTextColor={colors.textMuted}
               value={fullName}
               onChangeText={setFullName}
+              textContentType="name"
+              autoComplete="name"
             />
 
             <Text style={styles.label}>Email</Text>
@@ -87,6 +89,8 @@ export default function Signup() {
               placeholderTextColor={colors.textMuted}
               value={email}
               onChangeText={setEmail}
+              textContentType="emailAddress"
+              autoComplete="email"
             />
 
             <Text style={styles.label}>Password</Text>
@@ -98,6 +102,8 @@ export default function Signup() {
               placeholderTextColor={colors.textMuted}
               value={password}
               onChangeText={setPassword}
+              textContentType="newPassword"
+              autoComplete="new-password"
             />
 
             {error && (

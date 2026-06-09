@@ -1,12 +1,55 @@
-"""Seed data for Lumi — all photo IDs sourced from Pexels category searches.
-Every product has a unique photo ID verified from real Pexels search results.
-"""
+"""Seed data for Lumi."""
 from datetime import datetime, timezone
 import uuid
 
 
 def px(photo_id: int) -> str:
     return f"https://images.pexels.com/photos/{photo_id}/pexels-photo-{photo_id}.jpeg?auto=compress&cs=tinysrgb&w=400&h=500&dpr=1"
+
+
+# Curated Unsplash editorial images per beauty category
+_BEAUTY_EDITORIAL: dict = {
+    "foundation": [
+        "1522335789203-aabd1fc54bc9",
+        "1487412720507-e7ab37603c6f",
+        "1570172619644-dfd03ed5d881",
+        "1531746020798-e6953c6e8e04",
+    ],
+    "concealer": [
+        "1570172619644-dfd03ed5d881",
+        "1531746020798-e6953c6e8e04",
+        "1522335789203-aabd1fc54bc9",
+    ],
+    "lip": [
+        "1596462502278-27bfdc403348",
+        "1519334050080-43d5c8c44ec1",
+    ],
+    "blush": [
+        "1631730486784-74757d38e27f",
+        "1522335789203-aabd1fc54bc9",
+        "1487412720507-e7ab37603c6f",
+    ],
+    "contour": [
+        "1512496015851-a90fb38ba796",
+        "1570172619644-dfd03ed5d881",
+        "1522335789203-aabd1fc54bc9",
+    ],
+    "eye": [
+        "1526510747491-58f928ec870f",
+        "1512496015851-a90fb38ba796",
+        "1519334050080-43d5c8c44ec1",
+    ],
+}
+
+_beauty_cat_counters: dict = {}
+
+
+def _beauty_img(category: str) -> str:
+    pool = _BEAUTY_EDITORIAL.get(category, _BEAUTY_EDITORIAL["foundation"])
+    idx = _beauty_cat_counters.get(category, 0)
+    _beauty_cat_counters[category] = idx + 1
+    photo_id = pool[idx % len(pool)]
+    return f"https://images.unsplash.com/photo-{photo_id}?w=400&h=500&fit=crop&q=80"
 
 
 SIZES = ["XS", "S", "M", "L", "XL"]
@@ -655,6 +698,7 @@ def _beauty_sephora_url(brand: str, product_name: str) -> str:
 
 
 def build_beauty_products():
+    _beauty_cat_counters.clear()
     out = []
     for p in BEAUTY_PRODUCTS:
         out.append({
@@ -664,7 +708,7 @@ def build_beauty_products():
             "brand": p["brand"],
             "category": p["category"],
             "price": p["price"],
-            "image": p["image"],
+            "image": _beauty_img(p["category"]),
             "shades": p["shades"],
             "compatible_skin_tones": p["skin_tones"],
             "compatible_skin_types": p["skin_types"],

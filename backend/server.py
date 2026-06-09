@@ -9,6 +9,7 @@ import logging
 import uuid
 import json
 import re
+import random
 from pathlib import Path
 from pydantic import BaseModel, EmailStr, Field
 from typing import List, Optional, Dict, Any
@@ -71,6 +72,16 @@ class SignupReq(BaseModel):
 class LoginReq(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotPasswordReq(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordReq(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str
 
 
 class TokenResp(BaseModel):
@@ -280,10 +291,13 @@ async def reseed_db(secret: str = ""):
 @api.post("/auth/signup", response_model=TokenResp)
 async def signup(req: SignupReq):
     email = req.email.lower()
+    logger.info("SIGNUP attempt: %s", email)
     existing = await db.users.find_one({"email": email})
     if existing:
+        logger.warning("SIGNUP failed — email already registered: %s", email)
         raise HTTPException(status_code=409, detail="Email already registered")
     if len(req.password) < 6:
+        logger.warning("SIGNUP failed — password too short: %s", email)
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
     user_id = str(uuid.uuid4())
     user_doc = {
@@ -295,6 +309,7 @@ async def signup(req: SignupReq):
         "style_identity": None,
     }
     await db.users.insert_one(user_doc)
+    logger.info("SIGNUP success: %s (id=%s)", email, user_id)
     token = create_access_token(user_id)
     safe_user = {k: v for k, v in user_doc.items() if k not in ("password", "_id")}
     return TokenResp(access_token=token, user=safe_user)
@@ -303,9 +318,15 @@ async def signup(req: SignupReq):
 @api.post("/auth/login", response_model=TokenResp)
 async def login(req: LoginReq):
     email = req.email.lower()
+    logger.info("LOGIN attempt: %s", email)
     user = await db.users.find_one({"email": email})
-    if not user or not verify_password(req.password, user["password"]):
+    if not user:
+        logger.warning("LOGIN failed — user not found: %s", email)
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not verify_password(req.password, user["password"]):
+        logger.warning("LOGIN failed — wrong password: %s", email)
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    logger.info("LOGIN success: %s", email)
     token = create_access_token(user["id"])
     safe_user = {k: v for k, v in user.items() if k not in ("password", "_id")}
     return TokenResp(access_token=token, user=safe_user)
@@ -314,6 +335,41 @@ async def login(req: LoginReq):
 @api.get("/auth/me")
 async def me(current=Depends(get_current_user)):
     return current
+
+
+@api.post("/auth/forgot-password")
+async def forgot_password(req: ForgotPasswordReq):
+    email = req.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user:
+        # Don't reveal whether email exists; still return 200
+        return {"message": "If that email is registered, a reset code has been sent."}
+    code = f"{random.randint(0, 999999):06d}"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    await db.password_resets.delete_many({"email": email})
+    await db.password_resets.insert_one({
+        "email": email,
+        "code": code,
+        "expires_at": expires_at.isoformat(),
+    })
+    return {"message": "Reset code sent.", "code": code}  # code returned for dev — remove in prod
+
+
+@api.post("/auth/reset-password")
+async def reset_password(req: ResetPasswordReq):
+    email = req.email.lower()
+    if len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    record = await db.password_resets.find_one({"email": email, "code": req.code.strip()})
+    if not record:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset code")
+    expires_at = datetime.fromisoformat(record["expires_at"])
+    if datetime.now(timezone.utc) > expires_at:
+        await db.password_resets.delete_many({"email": email})
+        raise HTTPException(status_code=400, detail="Reset code has expired")
+    await db.users.update_one({"email": email}, {"$set": {"password": hash_password(req.new_password)}})
+    await db.password_resets.delete_many({"email": email})
+    return {"message": "Password updated successfully."}
 
 
 # ---------------------- Products (Fashion) ----------------------
@@ -623,21 +679,30 @@ async def face_scan(req: FaceScanReq, current=Depends(get_current_user)):
     if img_b64.startswith("data:"):
         img_b64 = img_b64.split(",", 1)[-1]
 
+    # Detect actual media type from data URL prefix if present
+    media_type = "image/jpeg"
+    if req.image_base64.startswith("data:image/png"):
+        media_type = "image/png"
+    elif req.image_base64.startswith("data:image/webp"):
+        media_type = "image/webp"
+
+    logger.info("Face scan started for user %s, image size ~%d chars", current["id"], len(img_b64))
     try:
         ai = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
         result = ai.messages.create(
-            model="claude-opus-4-5",
+            model="claude-haiku-4-5-20251001",
             max_tokens=1024,
             system=FACE_SCAN_PROMPT,
             messages=[{
                 "role": "user",
                 "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img_b64}},
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": img_b64}},
                     {"type": "text", "text": "Analyze this selfie according to the system instructions. Return only the JSON object."},
                 ],
             }],
         )
         response = result.content[0].text
+        logger.info("Face scan raw response: %s", response[:300])
     except Exception as e:
         logger.exception("Face scan LLM error")
         raise HTTPException(502, f"AI analysis failed: {str(e)[:200]}")
@@ -700,6 +765,84 @@ async def latest_scan(current=Depends(get_current_user)):
         sort=[("created_at", -1)]
     )
     return scan or {}
+
+
+# ---------------------- Beauty: Skin Care Scan ----------------------
+SKIN_SCAN_PROMPT = """You are a dermatologist-trained AI skin analyst. Analyze the selfie and return ONLY a JSON object with these exact keys:
+{
+  "skin_health_score": <integer 1-10>,
+  "overall_note": "one encouraging sentence summarizing skin health",
+  "skin_tone": "fair|light|medium|tan|deep",
+  "skin_type": "dry|oily|combination|normal|sensitive",
+  "concerns": [
+    {
+      "name": "acne|dryness|oiliness|hyperpigmentation|redness|wrinkles|pores|sensitivity|uneven_texture|dark_circles",
+      "severity": "mild|moderate|severe",
+      "description": "one short sentence about what you observe"
+    }
+  ],
+  "routine_tips": ["tip1", "tip2", "tip3"],
+  "recommended_ingredients": ["ingredient1", "ingredient2", "ingredient3"]
+}
+Only include concerns you can actually observe. Return 0–4 concerns maximum. No markdown, no extra text — only the JSON object."""
+
+
+@api.post("/beauty/skin-scan")
+async def skin_scan(req: FaceScanReq, current=Depends(get_current_user)):
+    if not ANTHROPIC_API_KEY:
+        raise HTTPException(503, "AI features require ANTHROPIC_API_KEY in backend .env")
+
+    img_b64 = req.image_base64
+    if img_b64.startswith("data:"):
+        img_b64 = img_b64.split(",", 1)[-1]
+
+    try:
+        ai = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+        result = ai.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1024,
+            system=SKIN_SCAN_PROMPT,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img_b64}},
+                    {"type": "text", "text": "Analyze this selfie for skin health. Return only the JSON object."},
+                ],
+            }],
+        )
+        response = result.content[0].text
+    except Exception as e:
+        logger.exception("Skin scan LLM error")
+        raise HTTPException(502, f"AI analysis failed: {str(e)[:200]}")
+
+    parsed = _strip_json(response) or {}
+    analysis = {
+        "skin_health_score": parsed.get("skin_health_score", 7),
+        "overall_note": parsed.get("overall_note", "Your skin looks healthy overall."),
+        "skin_tone": parsed.get("skin_tone", "medium"),
+        "skin_type": parsed.get("skin_type", "normal"),
+        "concerns": parsed.get("concerns", []),
+        "routine_tips": parsed.get("routine_tips", []),
+        "recommended_ingredients": parsed.get("recommended_ingredients", []),
+    }
+
+    # Recommend skincare products from DB based on skin type
+    skin_type = analysis["skin_type"]
+    products = await db.products.find(
+        {"type": "beauty", "$or": [{"skin_type": skin_type}, {"skin_type": "all"}]},
+        {"_id": 0}
+    ).limit(6).to_list(length=6)
+    if not products:
+        products = await db.products.find({"type": "beauty"}, {"_id": 0}).limit(6).to_list(length=6)
+
+    scan_doc = {
+        "user_id": current["id"],
+        "analysis": analysis,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.skin_scans.insert_one(scan_doc)
+
+    return {"analysis": analysis, "recommended_products": products}
 
 
 # ---------------------- AI Stylist Chat ----------------------
@@ -1719,6 +1862,14 @@ async def delete_look(look_id: str, current=Depends(get_current_user)):
     if not deleted:
         raise HTTPException(404, "Look not found")
     return {"ok": True}
+
+
+# ---------------------- Inspo Board ----------------------
+@api.get("/inspo")
+async def get_inspo(q: str = "luxury beauty makeup editorial", limit: int = 12):
+    from services.pinterest_service import get_inspo as _get_inspo
+    items = _get_inspo(query=q, limit=min(limit, 24))
+    return {"items": items}
 
 
 # ---------------------- Health ----------------------

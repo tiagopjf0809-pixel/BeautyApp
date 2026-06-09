@@ -12,7 +12,6 @@ import {
   Animated,
   ActivityIndicator,
   Alert,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
@@ -98,8 +97,8 @@ export default function EventTutorial() {
       if (!event_type) return;
       setLoading(true);
       Promise.all([
-        api.get(`/api/events/templates/${event_type}`),
-        api.get(`/api/looks/vanity-match/${event_type}`),
+        api.get(`/events/templates/${event_type}`),
+        api.get(`/looks/vanity-match/${event_type}`),
       ])
         .then(([tmplRes, matchRes]) => {
           setTemplate(tmplRes.data);
@@ -119,7 +118,7 @@ export default function EventTutorial() {
       const matchedItems = steps.flatMap((s) =>
         s.inventory_items.map((item) => ({ id: item.id, source: "inventory" }))
       );
-      await api.post("/api/looks", { event_type, items: matchedItems });
+      await api.post("/looks", { event_type, items: matchedItems });
       setLookSaved(true);
       setTimeout(() => setLookSaved(false), 3000);
     } catch {
@@ -153,7 +152,7 @@ export default function EventTutorial() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} activeOpacity={0.7}>
+        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/beauty" as any)} style={styles.backBtn} activeOpacity={0.7}>
           <Ionicons name="chevron-back" size={22} color={colors.textMain} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
@@ -260,10 +259,10 @@ export default function EventTutorial() {
                         <Text style={styles.catalogPrice}>${item.price.toFixed(0)}</Text>
                         <TouchableOpacity
                           style={styles.addToCartBtn}
-                          onPress={() => Linking.openURL(item.retailer_url)}
+                          onPress={() => router.push(`/product/${item.id}` as any)}
                           activeOpacity={0.85}
                         >
-                          <Text style={styles.addToCartBtnText}>Add to cart →</Text>
+                          <Text style={styles.addToCartBtnText}>View product →</Text>
                         </TouchableOpacity>
                       </View>
                     ))}

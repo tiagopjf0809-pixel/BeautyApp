@@ -290,6 +290,28 @@ export default function Profile() {
           </TouchableOpacity>
         </View>
 
+        <TouchableOpacity testID="open-my-looks" style={styles.linkRow} onPress={() => router.push("/my-looks" as any)}>
+          <View style={styles.linkIconBox}>
+            <Ionicons name="bookmark-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.linkTitle}>My Looks</Text>
+            <Text style={styles.linkSub}>Saved event looks & tutorials</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+
+        <TouchableOpacity testID="open-vanity" style={styles.linkRow} onPress={() => router.push("/vanity" as any)}>
+          <View style={styles.linkIconBox}>
+            <Ionicons name="color-palette-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.linkTitle}>My Vanity</Text>
+            <Text style={styles.linkSub}>Beauty inventory · scan to add</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+
         <TouchableOpacity testID="open-retailer-dashboard" style={styles.linkRow} onPress={() => router.push("/retailer")}>
           <View style={styles.linkIconBox}>
             <Ionicons name="storefront-outline" size={18} color={colors.primary} />

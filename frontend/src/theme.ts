@@ -1,27 +1,27 @@
 /**
- * Lumi design tokens - mobile native.
+ * Lumi design tokens — dark luxury edition.
  */
 
 export const colors = {
-  background: "#FAFAF8",
-  surface: "#FFFFFF",
-  surfaceSecondary: "#F3EFEA",
-  primary: "#C09473",
+  background: "#0F0E0C",
+  surface: "#1A1816",
+  surfaceSecondary: "#252018",
+  primary: "#C49A6C",
   primaryHover: "#A67B5B",
-  textMain: "#2A2421",
-  textMuted: "#756B61",
-  textOnDark: "#FFFFFF",
-  border: "#E6E2DC",
-  borderSoft: "rgba(230,226,220,0.5)",
-  success: "#5C7053",
-  warning: "#D4A373",
-  ctaBg: "#2A2421",
-  ctaText: "#FFFFFF",
-  budgetBg: "rgba(192,148,115,0.12)",
-  budgetText: "#A67B5B",
-  sustainBg: "rgba(92,112,83,0.12)",
-  sustainText: "#5C7053",
-  overlay: "rgba(42,36,33,0.55)",
+  textMain: "#F2EDE6",
+  textMuted: "#918880",
+  textOnDark: "#F2EDE6",
+  border: "#302A24",
+  borderSoft: "rgba(60,50,40,0.6)",
+  success: "#7A9E72",
+  warning: "#C49A6C",
+  ctaBg: "#C49A6C",
+  ctaText: "#0F0E0C",
+  budgetBg: "rgba(196,154,108,0.15)",
+  budgetText: "#C49A6C",
+  sustainBg: "rgba(122,158,114,0.15)",
+  sustainText: "#7A9E72",
+  overlay: "rgba(0,0,0,0.65)",
 };
 
 export const radii = {
@@ -43,18 +43,18 @@ export const spacing = {
 
 export const shadows = {
   card: {
-    shadowColor: "#2A2421",
-    shadowOpacity: 0.06,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 12,
-    elevation: 2,
+    elevation: 4,
   },
   cta: {
     shadowColor: "#000",
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.4,
     shadowOffset: { width: 0, height: 6 },
     shadowRadius: 14,
-    elevation: 4,
+    elevation: 6,
   },
 };
 

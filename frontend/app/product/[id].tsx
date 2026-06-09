@@ -66,7 +66,7 @@ export default function ProductDetail() {
           <TouchableOpacity
             testID="error-back-button"
             style={styles.errorBtn}
-            onPress={() => router.back()}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/discover" as any)}
           >
             <Text style={styles.errorBtnText}>Go back</Text>
           </TouchableOpacity>
@@ -140,7 +140,7 @@ export default function ProductDetail() {
             source={{ uri: (p.color_images && color && p.color_images[color]) ? p.color_images[color] : p.image }}
             style={styles.img}
           />
-          <TouchableOpacity testID="back-button" style={styles.backBtn} onPress={() => router.back()}>
+          <TouchableOpacity testID="back-button" style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/discover" as any)}>
             <Ionicons name="arrow-back" size={20} color={colors.textMain} />
           </TouchableOpacity>
           <TouchableOpacity testID="detail-wish-button" style={styles.wishBtn} onPress={wish}>
@@ -256,6 +256,24 @@ export default function ProductDetail() {
             <Ionicons name="open-outline" size={16} color={colors.textMuted} />
           </TouchableOpacity>
 
+          {isBeauty && (
+            <TouchableOpacity
+              testID="find-near-you"
+              style={styles.retailerCta}
+              onPress={() => router.push(`/retailer-compare?product_id=${p.id}&name=${encodeURIComponent(p.name)}&brand=${encodeURIComponent(p.brand)}&price=${p.price}&image=${encodeURIComponent(p.image)}` as any)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.retailerIcon}>
+                <Ionicons name="pricetag-outline" size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.retailerTitle}>Find it near you · Compare prices</Text>
+                <Text style={styles.retailerSub}>Sephora · Ulta · Macy's · Target & more</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+
           {!isBeauty && (
             <View style={styles.actionTwoCol}>
               <TouchableOpacity
@@ -353,13 +371,15 @@ const styles = StyleSheet.create({
   img: { width: "100%", height: "100%" },
   backBtn: {
     position: "absolute", top: spacing.md, left: spacing.md,
-    width: 38, height: 38, borderRadius: 999, backgroundColor: "#FFFFFFE6",
+    width: 38, height: 38, borderRadius: 999, backgroundColor: colors.surface,
     alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: colors.border,
   },
   wishBtn: {
     position: "absolute", top: spacing.md, right: spacing.md,
-    width: 38, height: 38, borderRadius: 999, backgroundColor: "#FFFFFFE6",
+    width: 38, height: 38, borderRadius: 999, backgroundColor: colors.surface,
     alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: colors.border,
   },
   body: { padding: spacing.xl },
   name: { fontSize: 24, fontWeight: "500", color: colors.textMain, marginTop: 4, letterSpacing: -0.4 },
@@ -427,7 +447,7 @@ const styles = StyleSheet.create({
   bottomBar: {
     position: "absolute", left: 0, right: 0, bottom: 0,
     flexDirection: "row", gap: 10, padding: spacing.lg,
-    backgroundColor: "#FFFFFFE6", borderTopWidth: 1, borderTopColor: colors.border,
+    backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border,
   },
   wishSide: {
     width: 52, height: 52, borderRadius: 999, alignItems: "center", justifyContent: "center",

@@ -7,9 +7,30 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL || "";
 
+export function friendlyAuthError(e: any): string {
+  if (!e) return "Something went wrong";
+  // Network / tunnel completely unreachable
+  if (e.code === "ECONNABORTED" || e.message?.includes("timeout")) return "Request timed out — check your connection";
+  if (e.code === "ERR_NETWORK" || e.message === "Network Error") return "Cannot reach server — check your Wi-Fi or restart the app";
+  // HTTP errors with a detail field from the backend
+  const detail = e?.response?.data?.detail;
+  if (detail) return detail;
+  // HTTP status fallbacks
+  const status = e?.response?.status;
+  if (status === 409) return "Email already registered — try signing in";
+  if (status === 401) return "Incorrect email or password";
+  if (status === 400) return "Check your input and try again";
+  if (status === 503) return "Server is temporarily unavailable — please wait a moment";
+  if (status >= 500) return "Server error — please try again";
+  return e.message || "Something went wrong";
+}
+
 export const api: AxiosInstance = axios.create({
   baseURL: `${BASE_URL}/api`,
-  timeout: 60000,
+  timeout: 10000,
+  headers: {
+    "bypass-tunnel-reminder": "true",
+  },
 });
 
 const TOKEN_KEY = "lumi_token";
@@ -55,12 +76,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLoading(false);
         return;
       }
-      const res = await api.get("/auth/me");
-      setUser(res.data);
-    } catch (e) {
-      await AsyncStorage.removeItem(TOKEN_KEY);
-      await AsyncStorage.removeItem(USER_KEY);
-      setUser(null);
+      try {
+        const res = await api.get("/auth/me", { timeout: 6000 });
+        setUser(res.data);
+      } catch (e: any) {
+        const status = e?.response?.status;
+        if (status === 401) {
+          // Token is genuinely invalid/expired — clear it
+          await AsyncStorage.removeItem(TOKEN_KEY);
+          await AsyncStorage.removeItem(USER_KEY);
+          setUser(null);
+        } else {
+          // Network error, timeout, tunnel down — keep the token and restore from cache
+          const cached = await AsyncStorage.getItem(USER_KEY);
+          if (cached) setUser(JSON.parse(cached));
+        }
+      }
     } finally {
       setLoading(false);
     }

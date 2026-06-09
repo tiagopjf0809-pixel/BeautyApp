@@ -33,7 +33,7 @@ export default function FaceScan() {
       }
     }
     const opts: ImagePicker.ImagePickerOptions = {
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ["images"] as ImagePicker.MediaType[],
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.6,
@@ -50,14 +50,19 @@ export default function FaceScan() {
   };
 
   const analyze = async () => {
-    if (!imageBase64) return;
+    if (!imageBase64) {
+      setError("Photo not loaded — please pick a photo first.");
+      return;
+    }
     setAnalyzing(true);
     setError(null);
     try {
-      const res = await api.post("/beauty/face-scan", { image_base64: imageBase64 });
+      const res = await api.post("/beauty/face-scan", { image_base64: imageBase64 }, { timeout: 90000 });
       setResult(res.data);
     } catch (e: any) {
-      setError(e?.response?.data?.detail || "Analysis failed. Please try again.");
+      const detail = e?.response?.data?.detail;
+      const isTimeout = e?.code === "ECONNABORTED" || e?.message?.includes("timeout");
+      setError(detail || (isTimeout ? "Analysis timed out — try again" : "Analysis failed. Please try again."));
     } finally {
       setAnalyzing(false);
     }
@@ -66,7 +71,7 @@ export default function FaceScan() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <TouchableOpacity testID="facescan-close" onPress={() => router.back()}>
+        <TouchableOpacity testID="facescan-close" onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/beauty" as any)}>
           <Ionicons name="close" size={24} color={colors.textMain} />
         </TouchableOpacity>
         <Text style={styles.title}>Face Scan</Text>

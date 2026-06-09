@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Link, router } from "expo-router";
-import { useAuth } from "../../src/api";
+import { useAuth, friendlyAuthError } from "../../src/api";
 import { colors, radii, spacing, typography, shadows } from "../../src/theme";
 
 export default function Login() {
@@ -26,7 +26,7 @@ export default function Login() {
       await login(email.trim().toLowerCase(), password);
       router.replace("/discover");
     } catch (e: any) {
-      setError(e?.response?.data?.detail || "Login failed");
+      setError(friendlyAuthError(e));
     } finally {
       setLoading(false);
     }
@@ -58,6 +58,8 @@ export default function Login() {
               placeholderTextColor={colors.textMuted}
               value={email}
               onChangeText={setEmail}
+              textContentType="emailAddress"
+              autoComplete="email"
             />
 
             <Text style={styles.label}>Password</Text>
@@ -69,6 +71,8 @@ export default function Login() {
               placeholderTextColor={colors.textMuted}
               value={password}
               onChangeText={setPassword}
+              textContentType="password"
+              autoComplete="current-password"
             />
 
             {error && (
@@ -87,6 +91,14 @@ export default function Login() {
               ) : (
                 <Text style={styles.btnText}>Sign in</Text>
               )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="login-forgot-password"
+              style={styles.linkRow}
+              onPress={() => router.push("/(auth)/forgot-password")}
+            >
+              <Text style={styles.link}>Forgot password?</Text>
             </TouchableOpacity>
 
             <Link href="/(auth)/signup" asChild>

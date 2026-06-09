@@ -97,3 +97,12 @@ credentials.json
 *.pem
 *.key
 .credentials
+
+# Expo / Metro / React Native build caches
+.expo/
+.metro-cache/
+**/.metro-cache/
+*.log
+
+# Downloaded binaries
+cloudflared
